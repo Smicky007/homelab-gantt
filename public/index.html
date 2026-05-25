@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Homelab Gantt</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #ffffff;
+    --bg2: #f7f7f5;
+    --bg3: #f1efea;
+    --text: #1a1a18;
+    --text2: #6b6a65;
+    --text3: #9b9a96;
+    --border: rgba(0,0,0,.1);
+    --border2: rgba(0,0,0,.18);
+    --radius: 8px;
+    --radius-lg: 12px;
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1a;
+      --bg2: #252523;
+      --bg3: #2e2e2b;
+      --text: #f0ede8;
+      --text2: #a8a79f;
+      --text3: #6e6d68;
+      --border: rgba(255,255,255,.1);
+      --border2: rgba(255,255,255,.18);
+    }
+  }
+
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; }
+
+  .app { display: flex; flex-direction: column; height: 100vh; }
+
+  /* ── Header ── */
+  .header {
+    display: flex; align-items: center; gap: 12px; padding: 10px 20px;
+    border-bottom: 0.5px solid var(--border); background: var(--bg);
+    flex-shrink: 0;
+  }
+  .header h1 { font-size: 16px; font-weight: 500; flex: 1; }
+  .header h1 span { font-size: 12px; font-weight: 400; color: var(--text3); margin-left: 8px; }
+
+  /* ── Stat bar ── */
+  .statbar {
+    display: flex; gap: 20px; padding: 8px 20px;
+    border-bottom: 0.5px solid var(--border); background: var(--bg2);
+    font-size: 12px; color: var(--text2); flex-shrink: 0; flex-wrap: wrap;
+  }
+  .stat { display: flex; align-items: center; gap: 5px; }
+  .stat strong { font-weight: 500; font-size: 14px; }
+
+  /* ── Toolbar ── */
+  .toolbar {
+    display: flex; align-items: center; gap: 8px; padding: 8px 20px;
+    border-bottom: 0.5px solid var(--border); flex-shrink: 0; flex-wrap: wrap;
+  }
+  .toolbar-left { display: flex; gap: 8px; flex: 1; flex-wrap: wrap; align-items: center; }
+
+  button {
+    font-family: var(--font); font-size: 12px; padding: 5px 12px;
+    border: 0.5px solid var(--border2); border-radius: var(--radius);
+    background: transparent; color: var(--text); cursor: pointer; white-space: nowrap;
+  }
+  button:hover { background: var(--bg3); }
+  button.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
+  button.primary:hover { opacity: .85; }
+  button.danger { color: #993c1d; border-color: #d85a30; }
+  button.danger:hover { background: #faece7; }
+  select {
+    font-family: var(--font); font-size: 12px; padding: 5px 8px;
+    border: 0.5px solid var(--border2); border-radius: var(--radius);
+    background: var(--bg); color: var(--text);
+  }
+
+  /* ── Legend ── */
+  .legend {
+    display: flex; gap: 16px; padding: 6px 20px;
+    border-bottom: 0.5px solid var(--border); font-size: 11px; color: var(--text2);
+    flex-shrink: 0;
+  }
+  .legend-item { display: flex; align-items: center; gap: 4px; }
+  .legend-dot { width: 10px; height: 10px; border-radius: 2px; }
+
+  /* ── Gantt container ── */
+  .gantt-outer { flex: 1; overflow: auto; position: relative; }
+  .gantt-inner { min-width: 100%; }
+
+  /* ── Sticky header row ── */
+  .gantt-header {
+    display: grid; position: sticky; top: 0; z-index: 10;
+    background: var(--bg2); border-bottom: 0.5px solid var(--border);
+    font-size: 11px; font-weight: 500; color: var(--text2);
+    text-transform: uppercase; letter-spacing: .05em;
+  }
+  .month-label {
+    padding: 7px 4px; text-align: center;
+    border-right: 0.5px solid var(--border); font-size: 10px;
+  }
+  .month-label:last-child { border-right: none; }
+
+  /* ── Rows ── */
+  .gantt-row {
+    display: grid; border-bottom: 0.5px solid var(--border);
+    align-items: center; min-height: 40px; transition: background .1s;
+  }
+  .gantt-row:hover { background: var(--bg2); }
+  .gantt-row.phase-row {
+    background: var(--bg3); min-height: 32px; cursor: default;
+    position: sticky; top: 31px; z-index: 5;
+  }
+  .gantt-row.phase-row:hover { background: var(--bg3); }
+
+  .cell { padding: 6px 10px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .cell-name { font-size: 13px; }
+  .cell-task-name { padding-left: 22px; }
+
+  /* ── Badges ── */
+  .badge {
+    font-size: 10px; padding: 2px 7px; border-radius: var(--radius);
+    font-weight: 500; white-space: nowrap;
+  }
+  .badge-done    { background: #eaf3de; color: #3b6d11; }
+  .badge-active  { background: #e6f1fb; color: #185fa5; }
+  .badge-planned { background: #f1efe8; color: #5f5e5a; }
+  .badge-blocked { background: #faece7; color: #993c1d; }
+
+  /* ── Bar cells ── */
+  .bar-cell { padding: 4px 3px; }
+  .bar-track {
+    height: 20px; border-radius: 3px;
+    background: var(--bg3); border: 0.5px solid var(--border); position: relative; overflow: hidden;
+  }
+  .bar-fill { height: 100%; position: absolute; left: 0; top: 0; border-radius: 3px; }
+
+  /* ── Phase label ── */
+  .phase-label {
+    font-size: 11px; font-weight: 500; text-transform: uppercase;
+    letter-spacing: .06em; color: var(--text2);
+  }
+  .phase-dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+
+  /* ── Save indicator ── */
+  .save-indicator {
+    font-size: 11px; color: var(--text3); transition: opacity .3s;
+  }
+
+  /* ── Modal ── */
+  .modal-bg {
+    display: none; position: fixed; inset: 0;
+    background: rgba(0,0,0,.45); z-index: 200;
+    align-items: center; justify-content: center;
+  }
+  .modal-bg.open { display: flex; }
+  .modal {
+    background: var(--bg); border: 0.5px solid var(--border);
+    border-radius: var(--radius-lg); padding: 1.25rem; width: 420px;
+    max-height: 90vh; overflow-y: auto;
+  }
+  .modal h3 { font-size: 15px; font-weight: 500; margin-bottom: 1rem; }
+  .form-group { margin-bottom: .75rem; }
+  .form-group label { font-size: 12px; color: var(--text2); display: block; margin-bottom: 4px; }
+  .form-group input,
+  .form-group select,
+  .form-group textarea {
+    width: 100%; padding: 7px 10px;
+    border: 0.5px solid var(--border2); border-radius: var(--radius);
+    font-size: 13px; font-family: var(--font);
+    background: var(--bg); color: var(--text);
+  }
+  .form-group textarea { height: 70px; resize: vertical; }
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .modal-footer { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1rem; }
+
+  /* ── Today line ── */
+  .today-line {
+    position: absolute; top: 0; bottom: 0; width: 2px;
+    background: #d85a30; opacity: .6; pointer-events: none; z-index: 4;
+  }
+
+  /* ── Tab bar ── */
+  .tabbar {
+    display: flex; padding: 0 16px;
+    border-bottom: 0.5px solid var(--border); flex-shrink: 0;
+    background: var(--bg);
+  }
+  .tab {
+    font-size: 13px; padding: 9px 16px;
+    border: none; border-bottom: 2.5px solid transparent; border-radius: 0;
+    background: none; color: var(--text2); cursor: pointer;
+    margin-bottom: -1px; font-family: var(--font); white-space: nowrap; font-weight: 400;
+  }
+  .tab:hover { color: var(--text); background: none; border-bottom-color: var(--border2); }
+  .tab.active { color: var(--text); border-bottom-color: var(--text); font-weight: 500; }
+
+  /* ── Scrollbar ── */
+  .gantt-outer::-webkit-scrollbar { width: 6px; height: 6px; }
+  .gantt-outer::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Header -->
+  <div class="header">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--text2)" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="14" x2="10" y2="14"/><line x1="8" y1="18" x2="14" y2="18"/>
+    </svg>
+    <h1>Homelab Gantt <span id="save-indicator" class="save-indicator"></span></h1>
+    <button onclick="openModal()">+ Add task</button>
+    <button onclick="openPhaseModal()">+ Add phase</button>
+    <button onclick="exportData()">↓ Export JSON</button>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tabbar">
+    <button class="tab active" data-board="homelab" onclick="switchBoard('homelab')">Homelab</button>
+    <button class="tab" data-board="dad-content" onclick="switchBoard('dad-content')">Dad Content</button>
+    <button class="tab" data-board="creative-consulting" onclick="switchBoard('creative-consulting')">Creative Consulting</button>
+  </div>
+
+  <!-- Stats -->
+  <div class="statbar" id="statbar"></div>
+
+  <!-- Toolbar -->
+  <div class="toolbar">
+    <div class="toolbar-left">
+      <label style="font-size:12px;color:var(--text2)">Filter:</label>
+      <select id="filter-status" onchange="render()">
+        <option value="all">All statuses</option>
+        <option value="done">Done</option>
+        <option value="active">In progress</option>
+        <option value="planned">Planned</option>
+        <option value="blocked">Blocked</option>
+      </select>
+      <select id="filter-phase" onchange="render()">
+        <option value="all">All phases</option>
+      </select>
+      <label style="font-size:12px;color:var(--text2);margin-left:8px">Months visible:</label>
+      <select id="months-visible" onchange="render()">
+        <option value="12">12 months</option>
+        <option value="18" selected>18 months</option>
+        <option value="24">24 months</option>
+      </select>
+    </div>
+    <div class="legend">
+      <span class="legend-item"><span class="legend-dot" style="background:#639922"></span>Done</span>
+      <span class="legend-item"><span class="legend-dot" style="background:#378add"></span>In progress</span>
+      <span class="legend-item"><span class="legend-dot" style="background:#888780"></span>Planned</span>
+      <span class="legend-item"><span class="legend-dot" style="background:#d85a30"></span>Blocked</span>
+      <span class="legend-item"><span class="legend-dot" style="background:#d85a30;opacity:.5"></span>Today</span>
+    </div>
+  </div>
+
+  <!-- Gantt -->
+  <div class="gantt-outer" id="gantt-outer">
+    <div class="gantt-inner" id="gantt-inner"></div>
+  </div>
+</div>
+
+<!-- Task modal -->
+<div class="modal-bg" id="modal-bg">
+  <div class="modal">
+    <h3 id="modal-title">Add task</h3>
+    <div class="form-group"><label>Task name</label><input id="f-name" type="text" placeholder="e.g. Install Ollama on Z640"></div>
+    <div class="form-group"><label>Phase</label><select id="f-phase"></select></div>
+    <div class="form-group"><label>Status</label>
+      <select id="f-status">
+        <option value="done">Done</option>
+        <option value="active">In progress</option>
+        <option value="planned">Planned</option>
+        <option value="blocked">Blocked</option>
+      </select>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Start month (0 = Jan 2026)</label><input id="f-start" type="number" min="0" max="23" value="0"></div>
+      <div class="form-group"><label>Duration (months)</label><input id="f-dur" type="number" min="1" max="18" value="1"></div>
+    </div>
+    <div class="form-group"><label>Notes</label><textarea id="f-notes" placeholder="Optional details..."></textarea></div>
+    <div class="modal-footer">
+      <button class="danger" id="del-btn" style="display:none;margin-right:auto" onclick="deleteTask()">Delete</button>
+      <button onclick="closeModal()">Cancel</button>
+      <button class="primary" onclick="saveTask()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Phase modal -->
+<div class="modal-bg" id="phase-modal-bg">
+  <div class="modal">
+    <h3>Add phase</h3>
+    <div class="form-group"><label>Phase name</label><input id="pf-name" type="text" placeholder="e.g. Network & Security"></div>
+    <div class="form-group"><label>Color</label>
+      <select id="pf-color">
+        <option value="#378ADD">Blue</option>
+        <option value="#1D9E75">Teal</option>
+        <option value="#7F77DD">Purple</option>
+        <option value="#D85A30">Coral</option>
+        <option value="#BA7517">Amber</option>
+        <option value="#639922">Green</option>
+        <option value="#D4537E">Pink</option>
+        <option value="#888780">Gray</option>
+      </select>
+    </div>
+    <div class="modal-footer">
+      <button onclick="document.getElementById('phase-modal-bg').classList.remove('open')">Cancel</button>
+      <button class="primary" onclick="savePhase()">Add phase</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── Board config ──────────────────────────────────────────────────────
+const BOARDS = [
+  { id: 'homelab',             label: 'Homelab' },
+  { id: 'dad-content',         label: 'Dad Content' },
+  { id: 'creative-consulting', label: 'Creative Consulting' },
+];
+
+const CHART_START = new Date('2026-01-01');
+const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+function monthLabel(i) {
+  const d = new Date(CHART_START);
+  d.setMonth(d.getMonth() + i);
+  return `${MONTH_NAMES[d.getMonth()]} '${String(d.getFullYear()).slice(2)}`;
+}
+
+function currentMonthIndex() {
+  const now = new Date();
+  return (now.getFullYear() - CHART_START.getFullYear()) * 12 +
+         (now.getMonth() - CHART_START.getMonth());
+}
+
+const BOARD_DEFAULTS = {
+  'homelab': {
+    phases: [
+      {id:'p1',name:'Home Server (OptiPlex 7060)',color:'#378ADD'},
+      {id:'p2',name:'AI Stack (Z640)',color:'#7F77DD'},
+      {id:'p3',name:'App Development',color:'#1D9E75'},
+      {id:'p4',name:'Web Hosting & Infrastructure',color:'#D85A30'},
+      {id:'p5',name:'Raspberry Pi Projects',color:'#BA7517'},
+      {id:'p6',name:'Agentic Workflows',color:'#639922'},
+    ],
+    tasks: [
+      {id:'t1',name:'OptiPlex 7060 Linux setup',phase:'p1',status:'done',start:0,dur:1,notes:'Base Linux install on home server'},
+      {id:'t2',name:'Docker & containerization',phase:'p1',status:'done',start:0,dur:2,notes:'Docker environment working'},
+      {id:'t3',name:'HomePanel dashboard',phase:'p1',status:'done',start:1,dur:2,notes:'Node.js dashboard, Google OAuth, widgets, Docker deploy'},
+      {id:'t4',name:'HEIC → PDF converter',phase:'p1',status:'done',start:1,dur:1,notes:'Self-hosted app using ImageMagick'},
+      {id:'t5',name:'Claude Code installation',phase:'p1',status:'done',start:2,dur:1,notes:'Installed and PATH configured on OptiPlex'},
+      {id:'t6',name:'File organization app',phase:'p1',status:'active',start:3,dur:3,notes:'Python + Ollama + SQLite; phase 1 = inventory & dedup'},
+      {id:'t7',name:'Z640 hardware setup',phase:'p2',status:'active',start:2,dur:2,notes:'Standing up Z640 as dedicated AI stack'},
+      {id:'t8',name:'Ollama + Open WebUI',phase:'p2',status:'planned',start:3,dur:1,notes:'Local LLM server with Open WebUI dashboard'},
+      {id:'t9',name:'Local model selection & tuning',phase:'p2',status:'planned',start:4,dur:2,notes:'Qwen / Llama 70B; hybrid routing logic'},
+      {id:'t10',name:'Power & thermal optimization',phase:'p2',status:'planned',start:4,dur:1,notes:'Power-efficient config per LLM server research'},
+      {id:'t11',name:'HEIC converter (web app)',phase:'p3',status:'done',start:1,dur:1,notes:'Self-hosted, deployed'},
+      {id:'t12',name:'Vibe coding workflow',phase:'p3',status:'done',start:1,dur:1,notes:'Vibe coding guide and workflow established'},
+      {id:'t13',name:'Web apps (alpha/beta local)',phase:'p3',status:'active',start:3,dur:4,notes:'Develop on OptiPlex, stage locally before production'},
+      {id:'t14',name:'Agentic web app builder',phase:'p3',status:'planned',start:5,dur:4,notes:'Automated pipeline for generating web apps'},
+      {id:'t15',name:'IONOS → Hostinger migration',phase:'p4',status:'active',start:4,dur:1,notes:'Moving WordPress + HTML sites; cutting bill from $400+/yr'},
+      {id:'t16',name:'DNS & email setup',phase:'p4',status:'planned',start:5,dur:1,notes:'Email stays off self-hosted; configure DNS post-migration'},
+      {id:'t17',name:'Production deploy pipeline',phase:'p4',status:'planned',start:6,dur:2,notes:'Alpha local → beta local → production shared host'},
+      {id:'t18',name:'Claude chatbot on Pi',phase:'p5',status:'done',start:0,dur:1,notes:'Python chatbot running on Raspberry Pi'},
+      {id:'t19',name:'Pi voice assistant',phase:'p5',status:'planned',start:6,dur:2,notes:'Add speech_recognition + TTS to Pi chatbot'},
+      {id:'t20',name:'OpenClaw agent setup',phase:'p6',status:'done',start:1,dur:1,notes:'OpenClaw connected to OpenAI + Telegram'},
+      {id:'t21',name:'OpenClaw OAuth stability',phase:'p6',status:'active',start:3,dur:2,notes:'Recurring refresh token issues; fix rotating token sync'},
+      {id:'t22',name:'Content creation pipeline',phase:'p6',status:'planned',start:5,dur:4,notes:'Text + video content generation via agentic workflow'},
+      {id:'t23',name:'Local agentic routing',phase:'p6',status:'planned',start:6,dur:3,notes:'Route tasks: local Z640 vs Claude API vs cloud'},
+    ],
+  },
+  'dad-content': {
+    phases: [
+      {id:'p1',name:'Content Planning',color:'#378ADD'},
+      {id:'p2',name:'Video Production',color:'#7F77DD'},
+      {id:'p3',name:'Publishing & Distribution',color:'#1D9E75'},
+      {id:'p4',name:'Growth & Analytics',color:'#639922'},
+    ],
+    tasks: [],
+  },
+  'creative-consulting': {
+    phases: [
+      {id:'p1',name:'Business Development',color:'#378ADD'},
+      {id:'p2',name:'Client Projects',color:'#D85A30'},
+      {id:'p3',name:'Deliverables & Ops',color:'#1D9E75'},
+      {id:'p4',name:'Marketing',color:'#BA7517'},
+    ],
+    tasks: [],
+  },
+};
+
+let activeBoard = BOARDS[0].id;
+let phases = [];
+let tasks  = [];
+let editId = null;
+let saveTimer = null;
+
+// ── Persistence ───────────────────────────────────────────────────────
+async function loadData() {
+  const defaults = BOARD_DEFAULTS[activeBoard] || { phases: [], tasks: [] };
+  phases = JSON.parse(JSON.stringify(defaults.phases));
+  tasks  = JSON.parse(JSON.stringify(defaults.tasks));
+  try {
+    const r = await fetch(`/api/data/${activeBoard}`);
+    const j = await r.json();
+    if (j.ok && j.data) {
+      phases = j.data.phases;
+      tasks  = j.data.tasks;
+      setSaveIndicator(j.data.savedAt ? `Last saved ${new Date(j.data.savedAt).toLocaleString()}` : '');
+    } else {
+      setSaveIndicator('');
+    }
+  } catch(e) {
+    console.warn('Could not load from server, using defaults:', e);
+    setSaveIndicator('');
+  }
+  render();
+}
+
+async function saveData() {
+  try {
+    setSaveIndicator('Saving…');
+    const r = await fetch(`/api/data/${activeBoard}`, {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ phases, tasks })
+    });
+    const j = await r.json();
+    setSaveIndicator(j.ok ? `Saved ${new Date().toLocaleTimeString()}` : 'Save failed');
+  } catch(e) {
+    setSaveIndicator('Save error');
+  }
+}
+
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveData, 600);
+}
+
+function setSaveIndicator(msg) {
+  document.getElementById('save-indicator').textContent = msg;
+}
+
+async function switchBoard(id) {
+  if (id === activeBoard) return;
+  clearTimeout(saveTimer);
+  await saveData();
+  activeBoard = id;
+  setSaveIndicator('');
+  document.querySelectorAll('.tab').forEach(t =>
+    t.classList.toggle('active', t.dataset.board === id)
+  );
+  // reset filters on tab switch
+  document.getElementById('filter-status').value = 'all';
+  document.getElementById('filter-phase').value  = 'all';
+  await loadData();
+}
+
+// ── Render ────────────────────────────────────────────────────────────
+function barColor(s) {
+  return {done:'#639922',active:'#378add',planned:'#b4b2a9',blocked:'#d85a30'}[s] || '#b4b2a9';
+}
+function barPct(s) {
+  return {done:100,active:50,planned:8,blocked:8}[s] || 8;
+}
+function badgeHtml(s) {
+  const labels = {done:'Done',active:'In progress',planned:'Planned',blocked:'Blocked'};
+  return `<span class="badge badge-${s}">${labels[s]||s}</span>`;
+}
+
+function render() {
+  const filterStatus = document.getElementById('filter-status').value;
+  const filterPhase  = document.getElementById('filter-phase').value;
+  const numMonths    = parseInt(document.getElementById('months-visible').value) || 18;
+
+  // rebuild phase filter
+  const fp = document.getElementById('filter-phase');
+  const curPhase = fp.value;
+  fp.innerHTML = '<option value="all">All phases</option>' +
+    phases.map(p=>`<option value="${p.id}"${p.id===curPhase?' selected':''}>${p.name}</option>`).join('');
+
+  // stats
+  const done    = tasks.filter(t=>t.status==='done').length;
+  const active  = tasks.filter(t=>t.status==='active').length;
+  const planned = tasks.filter(t=>t.status==='planned').length;
+  const blocked = tasks.filter(t=>t.status==='blocked').length;
+  document.getElementById('statbar').innerHTML = `
+    <span class="stat"><strong>${tasks.length}</strong> total tasks</span>
+    <span class="stat" style="color:#3b6d11"><strong>${done}</strong> done</span>
+    <span class="stat" style="color:#185fa5"><strong>${active}</strong> in progress</span>
+    <span class="stat" style="color:#5f5e5a"><strong>${planned}</strong> planned</span>
+    ${blocked ? `<span class="stat" style="color:#993c1d"><strong>${blocked}</strong> blocked</span>` : ''}
+    <span class="stat" style="margin-left:auto;color:var(--text3)">Jan 2026 → ${monthLabel(numMonths-1)}</span>
+  `;
+
+  const COL_NAME   = 240;
+  const COL_STATUS = 110;
+  const outerW     = document.getElementById('gantt-outer').clientWidth || 1200;
+  const barW       = Math.max(40, Math.floor((outerW - COL_NAME - COL_STATUS) / numMonths));
+  const totalW     = COL_NAME + COL_STATUS + barW * numMonths;
+  const gridCols   = `${COL_NAME}px ${COL_STATUS}px repeat(${numMonths}, ${barW}px)`;
+
+  const todayIdx = currentMonthIndex();
+  const todayPx  = COL_NAME + COL_STATUS + todayIdx * barW + barW / 2;
+
+  let html = `<div style="min-width:${totalW}px;position:relative;">`;
+
+  // today line
+  if (todayIdx >= 0 && todayIdx < numMonths) {
+    html += `<div class="today-line" style="left:${todayPx}px"></div>`;
+  }
+
+  // header
+  html += `<div class="gantt-header" style="grid-template-columns:${gridCols}">`;
+  html += `<div class="cell" style="padding:7px 10px">Task</div>`;
+  html += `<div class="cell" style="padding:7px 10px">Status</div>`;
+  for (let i = 0; i < numMonths; i++) {
+    const isToday = i === todayIdx;
+    html += `<div class="month-label" style="${isToday?'color:#d85a30;font-weight:500':''}">${monthLabel(i)}</div>`;
+  }
+  html += `</div>`;
+
+  // rows
+  const filtered = tasks.filter(t => {
+    if (filterStatus !== 'all' && t.status !== filterStatus) return false;
+    if (filterPhase  !== 'all' && t.phase  !== filterPhase)  return false;
+    return true;
+  });
+  const grouped = {};
+  phases.forEach(p => { grouped[p.id] = []; });
+  filtered.forEach(t => { if (grouped[t.phase]) grouped[t.phase].push(t); });
+
+  phases.forEach(phase => {
+    if (filterPhase !== 'all' && phase.id !== filterPhase) return;
+    const pt = grouped[phase.id] || [];
+
+    // phase row
+    html += `<div class="gantt-row phase-row" style="grid-template-columns:${gridCols}">`;
+    html += `<div class="cell" style="grid-column:1/-1;padding:5px 10px">`;
+    html += `<span class="phase-dot" style="background:${phase.color}"></span>`;
+    html += `<span class="phase-label">${phase.name}</span>`;
+    html += `<span style="font-size:11px;color:var(--text3);margin-left:8px">${pt.length} task${pt.length!==1?'s':''}</span>`;
+    html += `</div></div>`;
+
+    pt.forEach(task => {
+      html += `<div class="gantt-row" style="grid-template-columns:${gridCols};cursor:pointer" onclick="openModal('${task.id}')" title="${task.notes||task.name}">`;
+      html += `<div class="cell cell-name cell-task-name">${task.name}</div>`;
+      html += `<div class="cell" style="display:flex;align-items:center">${badgeHtml(task.status)}</div>`;
+
+      for (let m = 0; m < numMonths; m++) {
+        if (m >= task.start && m < task.start + task.dur) {
+          const isFirst = m === task.start;
+          const isLast  = m === task.start + task.dur - 1;
+          const rTL = isFirst ? '3px' : '0';
+          const rBL = isFirst ? '3px' : '0';
+          const rTR = isLast  ? '3px' : '0';
+          const rBR = isLast  ? '3px' : '0';
+          html += `<div class="bar-cell">`;
+          html += `<div class="bar-track" style="border-radius:${rTL} ${rTR} ${rBR} ${rBL}">`;
+          html += `<div class="bar-fill" style="width:${barPct(task.status)}%;background:${barColor(task.status)};opacity:.8"></div>`;
+          html += `</div></div>`;
+        } else {
+          html += `<div class="bar-cell"></div>`;
+        }
+      }
+      html += `</div>`;
+    });
+  });
+
+  html += `</div>`;
+  document.getElementById('gantt-inner').innerHTML = html;
+}
+
+// ── Modal helpers ─────────────────────────────────────────────────────
+function openModal(id) {
+  editId = id || null;
+  const task = id ? tasks.find(t => t.id === id) : null;
+  document.getElementById('modal-title').textContent = task ? 'Edit task' : 'Add task';
+  document.getElementById('del-btn').style.display = task ? 'inline-block' : 'none';
+  document.getElementById('f-name').value  = task?.name  || '';
+  document.getElementById('f-start').value = task?.start ?? currentMonthIndex();
+  document.getElementById('f-dur').value   = task?.dur   ?? 1;
+  document.getElementById('f-notes').value = task?.notes || '';
+
+  const ps = document.getElementById('f-phase');
+  ps.innerHTML = phases.map(p => `<option value="${p.id}"${task?.phase===p.id?' selected':''}>${p.name}</option>`).join('');
+
+  document.getElementById('f-status').value = task?.status || 'planned';
+  document.getElementById('modal-bg').classList.add('open');
+  document.getElementById('f-name').focus();
+}
+
+function closeModal() { document.getElementById('modal-bg').classList.remove('open'); }
+
+function saveTask() {
+  const name = document.getElementById('f-name').value.trim();
+  if (!name) { document.getElementById('f-name').focus(); return; }
+  const obj = {
+    id:     editId || ('t' + Date.now()),
+    name,
+    phase:  document.getElementById('f-phase').value,
+    status: document.getElementById('f-status').value,
+    start:  parseInt(document.getElementById('f-start').value) || 0,
+    dur:    Math.max(1, parseInt(document.getElementById('f-dur').value) || 1),
+    notes:  document.getElementById('f-notes').value.trim()
+  };
+  if (editId) { tasks = tasks.map(t => t.id === editId ? obj : t); }
+  else { tasks.push(obj); }
+  closeModal(); scheduleSave(); render();
+}
+
+function deleteTask() {
+  if (!editId || !confirm('Delete this task?')) return;
+  tasks = tasks.filter(t => t.id !== editId);
+  closeModal(); scheduleSave(); render();
+}
+
+function openPhaseModal() { document.getElementById('phase-modal-bg').classList.add('open'); }
+
+function savePhase() {
+  const name = document.getElementById('pf-name').value.trim();
+  if (!name) return;
+  phases.push({ id: 'p' + Date.now(), name, color: document.getElementById('pf-color').value });
+  document.getElementById('phase-modal-bg').classList.remove('open');
+  scheduleSave(); render();
+}
+
+function exportData() {
+  const blob = new Blob([JSON.stringify({phases, tasks}, null, 2)], {type:'application/json'});
+  const a = Object.assign(document.createElement('a'), {href: URL.createObjectURL(blob), download:'homelab-gantt.json'});
+  a.click(); URL.revokeObjectURL(a.href);
+}
+
+// ── Close modals on backdrop click ───────────────────────────────────
+document.getElementById('modal-bg').addEventListener('click', e => { if(e.target===e.currentTarget) closeModal(); });
+document.getElementById('phase-modal-bg').addEventListener('click', e => { if(e.target===e.currentTarget) e.currentTarget.classList.remove('open'); });
+
+// ── Keyboard shortcuts ────────────────────────────────────────────────
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { closeModal(); document.getElementById('phase-modal-bg').classList.remove('open'); }
+  if (e.key === 'n' && !e.target.matches('input,textarea,select') && (e.metaKey||e.ctrlKey)) { e.preventDefault(); openModal(); }
+});
+
+// ── Re-render on resize ───────────────────────────────────────────────
+window.addEventListener('resize', () => render());
+
+// ── Init ──────────────────────────────────────────────────────────────
+loadData();
+</script>
+</body>
+</html>
